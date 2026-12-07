@@ -1,0 +1,37 @@
+# Python artifacts & virtual environments
+__pycache__/
+*.py[oc]
+*.pyc
+build/
+dist/
+wheels/
+*.egg-info/
+.venv/
+backend/.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+backend/.env
+frontend/.env
+
+# Node / Vite build artifacts
+frontend/node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Personal notes, skills & OS/IDE clutter
+md_files/
+skills/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

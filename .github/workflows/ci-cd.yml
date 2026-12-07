@@ -1,0 +1,102 @@
+name: CI/CD — Test, Build & Deploy to Cloud Run
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  backend-ci:
+    name: Backend Tests (pytest)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install backend dependencies
+        run: pip install --no-cache-dir fastapi "uvicorn[standard]" pydantic pydantic-settings google-genai pytest httpx
+
+      - name: Run SQL guardrail and API tests
+        run: pytest -v
+
+  frontend-ci:
+    name: Frontend Build (React + Vite)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install and build frontend
+        run: |
+          npm ci
+          npm run build
+
+  deploy-cloud-run:
+    name: Deploy to GCP Cloud Run (asia-south1)
+    needs: [backend-ci, frontend-ci]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.GCP_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GCP_PROJECT_ID: isl-tactical-ai
+      GCP_REGION: asia-south1
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Set up gcloud CLI
+        uses: google-github-actions/setup-gcloud@v2
+        with:
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Deploy Backend Service
+        working-directory: backend
+        run: |
+          gcloud run deploy isl-tactical-api \
+            --source . \
+            --region "${{ env.GCP_REGION }}" \
+            --allow-unauthenticated \
+            --min-instances 0 \
+            --max-instances 3 \
+            --memory 512Mi \
+            --service-account="isl-copilot-sa@${{ env.GCP_PROJECT_ID }}.iam.gserviceaccount.com" \
+            --set-env-vars="GCP_PROJECT_ID=${{ env.GCP_PROJECT_ID }},GCP_LOCATION=global,GEMINI_MODEL=gemini-3.8-flash,CORS_ORIGINS=*"
+
+      - name: Deploy Frontend Service
+        working-directory: frontend
+        run: |
+          API_URL=$(gcloud run services describe isl-tactical-api --region "${{ env.GCP_REGION }}" --format="value(status.url)")
+          gcloud run deploy isl-tactical-web \
+            --source . \
+            --region "${{ env.GCP_REGION }}" \
+            --allow-unauthenticated \
+            --min-instances 0 \
+            --max-instances 3 \
+            --set-env-vars="API_BASE_URL=${API_URL}"
+
+      - name: Lock Backend CORS to Frontend URL
+        run: |
+          WEB_URL=$(gcloud run services describe isl-tactical-web --region "${{ env.GCP_REGION }}" --format="value(status.url)")
+          gcloud run services update isl-tactical-api --region "${{ env.GCP_REGION }}" --update-env-vars="CORS_ORIGINS=${WEB_URL}"
+          echo "Deployed Live App: ${WEB_URL}"
