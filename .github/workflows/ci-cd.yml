@@ -52,7 +52,7 @@ jobs:
   deploy-cloud-run:
     name: Deploy to GCP Cloud Run (asia-south1)
     needs: [backend-ci, frontend-ci]
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.GCP_DEPLOY_ENABLED == 'true'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.GCP_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     env:
       GCP_PROJECT_ID: isl-tactical-ai
@@ -95,8 +95,8 @@ jobs:
             --max-instances 3 \
             --set-env-vars="API_BASE_URL=${API_URL}"
 
-      - name: Lock Backend CORS to Frontend URL
+      - name: Lock Backend CORS to Frontend URLs
         run: |
-          WEB_URL=$(gcloud run services describe isl-tactical-web --region "${{ env.GCP_REGION }}" --format="value(status.url)")
-          gcloud run services update isl-tactical-api --region "${{ env.GCP_REGION }}" --update-env-vars="CORS_ORIGINS=${WEB_URL}"
-          echo "Deployed Live App: ${WEB_URL}"
+          CORS_LIST=$(gcloud run services describe isl-tactical-web --region "${{ env.GCP_REGION }}" --format="value(metadata.annotations.'run.googleapis.com/urls')" | python3 -c "import json,sys; print(','.join(json.loads(sys.stdin.read())))")
+          gcloud run services update isl-tactical-api --region "${{ env.GCP_REGION }}" --update-env-vars="^@^CORS_ORIGINS=${CORS_LIST}"
+          echo "Deployed Live App URLs: ${CORS_LIST}"
