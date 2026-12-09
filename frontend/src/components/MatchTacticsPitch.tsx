@@ -1,9 +1,11 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { MatchSummary, MatchTacticsResponse, ShotItem } from '../types/analytics'
+import { MatchXgRace } from './MatchXgRace'
 import { PitchSvg } from './PitchSvg'
 
 interface MatchTacticsPitchProps {
   matches: MatchSummary[]
+  teamsList: string[]
   selectedMatchId: number
   onSelectMatch: (matchId: number) => void
   tactics: MatchTacticsResponse | null
@@ -14,16 +16,32 @@ const HULL_COLORS = ['#e11d48', '#059669', '#0284c7', '#d97706']
 
 export function MatchTacticsPitch({
   matches,
+  teamsList,
   selectedMatchId,
   onSelectMatch,
   tactics,
   loading,
 }: MatchTacticsPitchProps) {
+  const [clubFilter, setClubFilter] = useState('')
   const [showNetwork, setShowNetwork] = useState(true)
   const [showHulls, setShowHulls] = useState(true)
   const [showShots, setShowShots] = useState(true)
   const [minPasses, setMinPasses] = useState(4)
   const [hoveredShot, setHoveredShot] = useState<ShotItem | null>(null)
+
+  const filteredMatches = useMemo(() => {
+    if (!clubFilter) return matches
+    return matches.filter((m) => m.home_team === clubFilter || m.away_team === clubFilter)
+  }, [matches, clubFilter])
+
+  const handleClubFilterChange = (nextClub: string) => {
+    setClubFilter(nextClub)
+    if (!nextClub) return
+    const nextList = matches.filter((m) => m.home_team === nextClub || m.away_team === nextClub)
+    if (nextList.length > 0 && !nextList.some((m) => m.match_id === selectedMatchId)) {
+      onSelectMatch(nextList[0].match_id)
+    }
+  }
 
   const teams = tactics?.team_stats ?? []
 
@@ -39,17 +57,28 @@ export function MatchTacticsPitch({
       </div>
 
       <div className="controls-row" style={{ justifyContent: 'space-between' }}>
-        <select
-          value={selectedMatchId}
-          onChange={(e) => onSelectMatch(Number(e.target.value))}
-          style={{ minWidth: 320, maxWidth: '100%' }}
-        >
-          {matches.map((m) => (
-            <option key={m.match_id} value={m.match_id}>
-              {m.match_date} | {m.competition_stage}: {m.home_team} {m.home_score}-{m.away_score} {m.away_team}
-            </option>
-          ))}
-        </select>
+        <div className="controls-row">
+          <select value={clubFilter} onChange={(e) => handleClubFilterChange(e.target.value)}>
+            <option value="">All 11 Clubs ({matches.length} matches)</option>
+            {teamsList.map((club) => (
+              <option key={club} value={club}>
+                {club}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedMatchId}
+            onChange={(e) => onSelectMatch(Number(e.target.value))}
+            style={{ minWidth: 300, maxWidth: '100%' }}
+          >
+            {filteredMatches.map((m) => (
+              <option key={m.match_id} value={m.match_id}>
+                {m.match_date} | {m.competition_stage}: {m.home_team} {m.home_score}-{m.away_score} {m.away_team}
+              </option>
+            ))}
+          </select>
+        </div>
 
         <div className="controls-row">
           <label className="pill" style={{ cursor: 'pointer' }}>
@@ -257,6 +286,8 @@ export function MatchTacticsPitch({
               </span>
             )}
           </div>
+
+          <MatchXgRace teamStats={teams} shots={tactics.shots} />
         </>
       )}
     </div>

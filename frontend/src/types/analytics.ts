@@ -145,6 +145,68 @@ export interface ShotItem {
   logistic_xg: number
 }
 
+export interface PlayerDetailStats extends PlayerXTItem {
+  logistic_xg: number
+  xg_per_90: number
+  passes_attempted: number
+  passes_completed: number
+  pass_accuracy_pct: number
+  carries: number
+  tackles: number
+  interceptions: number
+  recoveries: number
+  shot_assists: number
+  goal_assists: number
+  primary_position: string
+}
+
+export interface PitchActionItem {
+  event_id: string
+  match_id: number
+  minute: number
+  type_name: string
+  play_pattern_name: string
+  x: number
+  y: number
+  end_x: number
+  end_y: number
+  xt_value: number
+  pass_shot_assist: number
+  pass_goal_assist: number
+}
+
+export interface PlayerProfileResponse {
+  player: PlayerDetailStats
+  percentiles: Record<string, number>
+  shots: ShotItem[]
+  top_actions: PitchActionItem[]
+}
+
+export interface PlayPatternBreakdown {
+  play_pattern_name: string
+  events_count: number
+  shots: number
+  goals: number
+  xt_created: number
+}
+
+export interface ZoneHeatCell {
+  col_idx: number
+  row_idx: number
+  x_min: number
+  x_max: number
+  y_min: number
+  y_max: number
+  action_count: number
+}
+
+export interface ClubProfileResponse {
+  team: TeamStyleItem
+  play_patterns: PlayPatternBreakdown[]
+  counterpress_zones: ZoneHeatCell[]
+  top_players: PlayerXTItem[]
+}
+
 export interface MatchTacticsResponse {
   match: MatchSummary
   team_stats: MatchTeamStatsItem[]
@@ -152,6 +214,13 @@ export interface MatchTacticsResponse {
   network_edges: NetworkEdge[]
   defensive_hulls: DefensiveHull[]
   shots: ShotItem[]
+}
+
+export interface ChatContext {
+  tab?: string
+  selected_match_id?: number
+  team_filter?: string
+  selected_player_name?: string
 }
 
 export interface ChatHistoryTurn {

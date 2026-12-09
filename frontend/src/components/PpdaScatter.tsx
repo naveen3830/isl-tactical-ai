@@ -3,9 +3,11 @@ import type { TeamStyleItem } from '../types/analytics'
 
 interface PpdaScatterProps {
   teams: TeamStyleItem[]
+  selectedTeam?: string
+  onSelectTeam?: (teamName: string) => void
 }
 
-export function PpdaScatter({ teams }: PpdaScatterProps) {
+export function PpdaScatter({ teams, selectedTeam = '', onSelectTeam }: PpdaScatterProps) {
   const [hovered, setHovered] = useState<TeamStyleItem | null>(null)
 
   const bounds = useMemo(() => {
@@ -107,6 +109,7 @@ export function PpdaScatter({ teams }: PpdaScatterProps) {
           const cx = xPos(t.ppda)
           const cy = yPos(t.field_tilt_pct)
           const active = hovered?.team_name === t.team_name
+          const isSelected = selectedTeam === t.team_name
           const label = t.team_name === 'Hyderabad (SC Delhi)' ? 'Hyderabad' : t.team_name
           const alignRight = cx > W - 95
           return (
@@ -114,13 +117,25 @@ export function PpdaScatter({ teams }: PpdaScatterProps) {
               key={t.team_name}
               onMouseEnter={() => setHovered(t)}
               onMouseLeave={() => setHovered(null)}
+              onClick={() => onSelectTeam?.(isSelected ? '' : t.team_name)}
               style={{ cursor: 'pointer' }}
             >
+              {isSelected && (
+                <circle
+                  cx={cx}
+                  cy={cy}
+                  r={11.5}
+                  fill="#0284c7"
+                  fillOpacity={0.18}
+                  stroke="#0369a1"
+                  strokeWidth={1.6}
+                />
+              )}
               <circle
                 cx={cx}
                 cy={cy}
-                r={active ? 8 : 6}
-                fill={active ? '#0369a1' : '#0284c7'}
+                r={isSelected || active ? 8 : 6}
+                fill={isSelected ? '#0369a1' : active ? '#0369a1' : '#0284c7'}
                 stroke="#ffffff"
                 strokeWidth={1.8}
               />
@@ -129,8 +144,8 @@ export function PpdaScatter({ teams }: PpdaScatterProps) {
                 y={cy + 3.5}
                 textAnchor={alignRight ? 'end' : 'start'}
                 fontSize={10.5}
-                fontWeight={active ? 700 : 600}
-                fill={active ? '#0369a1' : '#0f172a'}
+                fontWeight={isSelected || active ? 700 : 600}
+                fill={isSelected || active ? '#0369a1' : '#0f172a'}
               >
                 {label}
               </text>
@@ -163,7 +178,7 @@ export function PpdaScatter({ teams }: PpdaScatterProps) {
           </span>
         ) : (
           <span style={{ color: 'var(--muted)' }}>
-            Hover any club dot to inspect full pressing, territorial dominance, and xG differential stats.
+            Hover any dot for pressing &amp; xG stats. Click any club dot to inspect its tactical breakdown &amp; filter players.
           </span>
         )}
       </div>

@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field
 from app.core.config import Settings
 from app.core.sql_guard import UnsafeSQLError
 from app.db.base import AnalyticsRepository
-from app.schemas.api import ChatMessage, ChatResponse
+from app.schemas.api import ChatContext, ChatMessage, ChatResponse
 
 
 class SQLPlan(BaseModel):
@@ -124,8 +124,28 @@ class TacticalChatAgent:
             return "None"
         return "\n".join(f"{m.role.upper()}: {m.content}" for m in history[-6:])
 
+    @staticmethod
+    def _format_context(context: ChatContext | None) -> str:
+        if context is None:
+            return "None"
+        parts: list[str] = []
+        if context.tab:
+            parts.append(f"active_tab={context.tab}")
+        if context.selected_match_id is not None:
+            parts.append(f"selected_match_id={context.selected_match_id}")
+        if context.team_filter:
+            parts.append(f"selected_club={context.team_filter}")
+        if context.selected_player_name:
+            parts.append(f"selected_player={context.selected_player_name}")
+        return ", ".join(parts) if parts else "None"
+
     def _build_planner_prompt(
-        self, question: str, history: list[ChatMessage], retry_error: str | None = None, bad_sql: str | None = None
+        self,
+        question: str,
+        history: list[ChatMessage],
+        context: ChatContext | None = None,
+        retry_error: str | None = None,
+        bad_sql: str | None = None,
     ) -> str:
         schema_ctx = self.repo.get_schema_context()
         retry_block = ""
@@ -135,18 +155,22 @@ class TacticalChatAgent:
                 "Fix the SQLite query carefully using ONLY valid tables/columns from the schema.\n"
             )
 
-        return f"""You are StepOut ISL Tactical Copilot — a Football Data Scientist & AI Assistant.
+        return f"""You are PitchIQ AI Copilot — a Football Data Scientist & Tactical Assistant.
 Decide whether the user's question needs a SQL query against the ISL 2021/22 SQLite database (`sql_data`) OR is a conceptual/glossary/general analytics question (`conceptual`).
 
 Rules for `sql_data`:
 - Write ONE valid SQLite `SELECT` (or `WITH ... SELECT`) query.
 - NEVER modify data or run DDL/PRAGMA.
 - Use `player_season_stats` for player totals/per-90 rates, `teams_season_style` for club PPDA/Field Tilt/points, `matches` + `match_team_stats` for single games, `shots` for shot/xG queries, `xt_grid` for pitch zones, and `events` ONLY when fine-grained minute/action/zone/coordinate filters are needed.
+- If Active UI Context is provided and the user asks about "this match", "this game", "this team", or "this player", filter SQL by the corresponding `match_id`, `team_name`, or `player_name`.
+- If the user asks for spatial pitch locations ("shot map", "where did X shoot", "passes/carries on pitch"), include `x, y` (plus `end_x, end_y` for passes/carries, or `is_goal, statsbomb_xg, outcome` for shots, `player_name, minute`) so the UI auto-plots a pitch map.
 - Team names MUST match the exact normalized values in `teams_season_style` (use `LIKE '%...'` for partial team/player names so accents or full names like `Adrián` or `Greg Stewart` match cleanly!).
 - Keep results concise with meaningful `ORDER BY` and `LIMIT`.
 - In `conceptual`, fill `conceptual_headline` (1 short direct definition), `conceptual_bullets` (2-4 concise points with **bold** labels), `conceptual_takeaway` (1 practical football use case), and 2-3 `followups` strictly about **ISL 2021/22** or football analytics concepts (never ask about other seasons like 2022/23).
 
 {schema_ctx}
+
+Active UI Context: {self._format_context(context)}
 
 Conversation History:
 {self._format_history(history)}
@@ -174,7 +198,12 @@ Result Rows (JSON):
 {json.dumps(preview_rows, ensure_ascii=False)}
 """
 
-    def ask(self, question: str, history: list[ChatMessage] | None = None) -> ChatResponse:
+    def ask(
+        self,
+        question: str,
+        history: list[ChatMessage] | None = None,
+        context: ChatContext | None = None,
+    ) -> ChatResponse:
         hist = history or []
         try:
             gateway = self._get_gateway()
@@ -185,7 +214,9 @@ Result Rows (JSON):
             )
 
         try:
-            plan = gateway.generate_structured(self._build_planner_prompt(question, hist), SQLPlan)
+            plan = gateway.generate_structured(
+                self._build_planner_prompt(question, hist, context=context), SQLPlan
+            )
         except Exception as exc:
             return ChatResponse(
                 mode="error",
@@ -222,7 +253,9 @@ Result Rows (JSON):
                 if attempt == 0:
                     try:
                         retry_plan = gateway.generate_structured(
-                            self._build_planner_prompt(question, hist, retry_error=last_error, bad_sql=candidate_sql),
+                            self._build_planner_prompt(
+                                question, hist, context=context, retry_error=last_error, bad_sql=candidate_sql
+                            ),
                             SQLPlan,
                         )
                         if isinstance(retry_plan, SQLPlan) and retry_plan.sql.strip():

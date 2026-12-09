@@ -1,9 +1,12 @@
 import type {
+  ChatContext,
   ChatHistoryTurn,
   ChatResponse,
+  ClubProfileResponse,
   MatchSummary,
   MatchTacticsResponse,
   OverviewResponse,
+  PlayerProfileResponse,
   PlayerXTItem,
 } from '../types/analytics'
 
@@ -42,6 +45,14 @@ export const apiClient = {
     return requestJson<PlayerXTItem[]>(`/api/players/xt?${qs.toString()}`)
   },
 
+  getPlayerProfile: (playerId: number, teamName?: string) => {
+    const qs = teamName ? `?team=${encodeURIComponent(teamName)}` : ''
+    return requestJson<PlayerProfileResponse>(`/api/players/${playerId}/profile${qs}`)
+  },
+
+  getClubProfile: (teamName: string) =>
+    requestJson<ClubProfileResponse>(`/api/teams/${encodeURIComponent(teamName)}/profile`),
+
   listMatches: (team?: string) => {
     const qs = team ? `?team=${encodeURIComponent(team)}` : ''
     return requestJson<MatchSummary[]>(`/api/matches${qs}`)
@@ -50,9 +61,9 @@ export const apiClient = {
   getMatchTactics: (matchId: number) =>
     requestJson<MatchTacticsResponse>(`/api/matches/${matchId}/tactics`),
 
-  askCopilot: (question: string, history: ChatHistoryTurn[]) =>
+  askCopilot: (question: string, history: ChatHistoryTurn[], context?: ChatContext) =>
     requestJson<ChatResponse>('/api/chat', {
       method: 'POST',
-      body: JSON.stringify({ question, history }),
+      body: JSON.stringify({ question, history, context }),
     }),
 }

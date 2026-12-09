@@ -9,9 +9,11 @@ from app.db.sqlite_repo import SQLiteAnalyticsRepository
 from app.schemas.api import (
     ChatRequest,
     ChatResponse,
+    ClubProfileResponse,
     MatchSummary,
     MatchTacticsResponse,
     OverviewResponse,
+    PlayerProfileResponse,
     PlayerXTItem,
 )
 from app.services.analytics_service import AnalyticsService
@@ -55,10 +57,33 @@ def players_xt(
     min_minutes: float = Query(default=300.0, ge=0.0, le=3000.0),
     team: str | None = Query(default=None),
     sort_by: str = Query(default="xt_per_90"),
-    limit: int = Query(default=30, ge=1, le=100),
+    limit: int = Query(default=30, ge=1, le=300),
     service: AnalyticsService = Depends(get_analytics_service),
 ) -> list[PlayerXTItem]:
     return service.get_players_xt(min_minutes=min_minutes, team=team, sort_by=sort_by, limit=limit)
+
+
+@router.get("/players/{player_id}/profile", response_model=PlayerProfileResponse)
+def player_profile(
+    player_id: int,
+    team: str | None = Query(default=None),
+    service: AnalyticsService = Depends(get_analytics_service),
+) -> PlayerProfileResponse:
+    result = service.get_player_profile(player_id=player_id, team_name=team)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Player {player_id} not found")
+    return result
+
+
+@router.get("/teams/{team_name}/profile", response_model=ClubProfileResponse)
+def club_profile(
+    team_name: str,
+    service: AnalyticsService = Depends(get_analytics_service),
+) -> ClubProfileResponse:
+    result = service.get_club_profile(team_name=team_name)
+    if result is None:
+        raise HTTPException(status_code=404, detail=f"Club '{team_name}' not found")
+    return result
 
 
 @router.get("/matches", response_model=list[MatchSummary])
@@ -85,4 +110,4 @@ def chat(
     payload: ChatRequest,
     agent: TacticalChatAgent = Depends(get_chat_agent),
 ) -> ChatResponse:
-    return agent.ask(question=payload.question, history=payload.history)
+    return agent.ask(question=payload.question, history=payload.history, context=payload.context)

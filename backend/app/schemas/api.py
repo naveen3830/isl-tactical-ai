@@ -154,6 +154,68 @@ class ShotItem(BaseModel):
     logistic_xg: float
 
 
+class PlayerDetailStats(PlayerXTItem):
+    logistic_xg: float = 0.0
+    xg_per_90: float = 0.0
+    passes_attempted: int = 0
+    passes_completed: int = 0
+    pass_accuracy_pct: float = 0.0
+    carries: int = 0
+    tackles: int = 0
+    interceptions: int = 0
+    recoveries: int = 0
+    shot_assists: int = 0
+    goal_assists: int = 0
+    primary_position: str = "Unknown"
+
+
+class PitchActionItem(BaseModel):
+    event_id: str
+    match_id: int
+    minute: int
+    type_name: str
+    play_pattern_name: str
+    x: float
+    y: float
+    end_x: float
+    end_y: float
+    xt_value: float
+    pass_shot_assist: int
+    pass_goal_assist: int
+
+
+class PlayerProfileResponse(BaseModel):
+    player: PlayerDetailStats
+    percentiles: dict[str, float]
+    shots: list[ShotItem]
+    top_actions: list[PitchActionItem]
+
+
+class PlayPatternBreakdown(BaseModel):
+    play_pattern_name: str
+    events_count: int
+    shots: int
+    goals: int
+    xt_created: float
+
+
+class ZoneHeatCell(BaseModel):
+    col_idx: int
+    row_idx: int
+    x_min: float
+    x_max: float
+    y_min: float
+    y_max: float
+    action_count: int
+
+
+class ClubProfileResponse(BaseModel):
+    team: TeamStyleItem
+    play_patterns: list[PlayPatternBreakdown]
+    counterpress_zones: list[ZoneHeatCell]
+    top_players: list[PlayerXTItem]
+
+
 class MatchTacticsResponse(BaseModel):
     match: MatchSummary
     team_stats: list[MatchTeamStatsItem]
@@ -161,6 +223,13 @@ class MatchTacticsResponse(BaseModel):
     network_edges: list[NetworkEdge]
     defensive_hulls: list[DefensiveHull]
     shots: list[ShotItem]
+
+
+class ChatContext(BaseModel):
+    tab: str | None = None
+    selected_match_id: int | None = None
+    team_filter: str | None = None
+    selected_player_name: str | None = None
 
 
 class ChatMessage(BaseModel):
@@ -171,6 +240,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=1000)
     history: list[ChatMessage] = Field(default_factory=list, max_length=10)
+    context: ChatContext | None = None
 
 
 class ChatResponse(BaseModel):

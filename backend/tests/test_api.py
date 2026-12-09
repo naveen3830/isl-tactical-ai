@@ -146,3 +146,75 @@ def test_chat_blocks_malicious_sql():
         assert body["mode"] == "error"
     finally:
         app.dependency_overrides.clear()
+
+
+def test_player_and_club_profiles():
+    # Greg Stewart profile
+    r_p = client.get("/api/players/13322/profile")
+    assert r_p.status_code == 200
+    profile = r_p.json()
+    assert profile["player"]["player_name"] == "Greg Stewart"
+    assert profile["player"]["team_name"] == "Jamshedpur"
+    assert profile["player"]["shot_assists"] == 62
+    assert len(profile["shots"]) > 0
+    assert len(profile["top_actions"]) > 0
+    assert 0.0 <= profile["percentiles"]["xt_per_90"] <= 100.0
+
+    # Transferred player (Chhangte) disambiguated by club
+    r_p_club = client.get("/api/players/124743/profile", params={"team": "Mumbai City"})
+    assert r_p_club.status_code == 200
+    assert r_p_club.json()["player"]["team_name"] == "Mumbai City"
+
+    r_p_missing = client.get("/api/players/99999999/profile")
+    assert r_p_missing.status_code == 404
+
+    # Club tactical profile (Goa)
+    r_c = client.get("/api/teams/Goa/profile")
+    assert r_c.status_code == 200
+    club = r_c.json()
+    assert club["team"]["team_name"] == "Goa"
+    assert len(club["play_patterns"]) > 0
+    assert len(club["counterpress_zones"]) > 0
+    assert len(club["top_players"]) > 0
+
+    r_c_missing = client.get("/api/teams/NonExistentClub/profile")
+    assert r_c_missing.status_code == 404
+
+
+def test_chat_passes_ui_context():
+    fake = FakeGateway(
+        [
+            SQLPlan(
+                intent="sql_data",
+                sql="SELECT team_name, xg, ppda FROM match_team_stats WHERE match_id = 3827767",
+            ),
+            AnswerSynthesis(
+                headline="Hyderabad matched Kerala Blasters closely in the Final.",
+                bullets=["**Hyderabad (SC Delhi)**: 1.41 xG"],
+                takeaway="Tight tactical margin.",
+                followups=["Who scored in the Final?"],
+            ),
+        ]
+    )
+    repo = SQLiteAnalyticsRepository(DB_PATH)
+    agent = TacticalChatAgent(repo=repo, settings=Settings(), gateway=fake)
+    app.dependency_overrides[get_chat_agent] = lambda: agent
+    try:
+        res = client.post(
+            "/api/chat",
+            json={
+                "question": "Compare the teams in this match",
+                "context": {
+                    "tab": "match",
+                    "selected_match_id": 3827767,
+                    "team_filter": "Hyderabad (SC Delhi)",
+                    "selected_player_name": "Bartholomew Ogbeche",
+                },
+            },
+        )
+        assert res.status_code == 200
+        assert "selected_match_id=3827767" in fake.prompts[0]
+        assert "selected_club=Hyderabad (SC Delhi)" in fake.prompts[0]
+        assert "selected_player=Bartholomew Ogbeche" in fake.prompts[0]
+    finally:
+        app.dependency_overrides.clear()

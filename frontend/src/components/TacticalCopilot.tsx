@@ -1,7 +1,9 @@
-import { Check, ChevronDown, ChevronRight, Copy, Database, Send, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Copy, Database, Download, RotateCcw, Send, Sparkles } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { apiClient } from '../api/client'
-import type { ChatHistoryTurn, ChatResponse } from '../types/analytics'
+import type { ChatContext, ChatHistoryTurn, ChatResponse } from '../types/analytics'
+import { rowsToCsv } from '../utils/pitch'
+import { CopilotMiniPitch } from './CopilotMiniPitch'
 
 interface CopilotEntry {
   id: string
@@ -92,14 +94,18 @@ function SqlAccordion({ sql, rowCount, truncated }: { sql: string; rowCount: num
   )
 }
 
-export function TacticalCopilot() {
-  const [messages, setMessages] = useState<CopilotEntry[]>([
-    {
-      id: 'welcome',
-      role: 'assistant',
-      text: 'Ask anything about **ISL 2021/22** (`115` matches, `344,647` events) or football analytics concepts. Data questions run read-only SQL via **Vertex AI Gemini**.',
-    },
-  ])
+const INITIAL_WELCOME: CopilotEntry = {
+  id: 'welcome',
+  role: 'assistant',
+  text: 'Ask anything about **ISL 2021/22** (`115` matches, `344,647` events) or football analytics concepts. Data questions run read-only SQL via **Vertex AI Gemini**.',
+}
+
+interface TacticalCopilotProps {
+  context?: ChatContext
+}
+
+export function TacticalCopilot({ context }: TacticalCopilotProps) {
+  const [messages, setMessages] = useState<CopilotEntry[]>([INITIAL_WELCOME])
   const [input, setInput] = useState('')
   const [loading, setLoading] = useState(false)
   const bottomRef = useRef<HTMLDivElement | null>(null)
@@ -107,6 +113,25 @@ export function TacticalCopilot() {
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages, loading])
+
+  const scopeBadge = context?.selected_player_name
+    ? `Player: ${context.selected_player_name}`
+    : context?.tab === 'match' && context.selected_match_id
+      ? `Match #${context.selected_match_id}`
+      : context?.team_filter
+        ? `Club: ${context.team_filter}`
+        : null
+
+  const downloadCsv = (columns: string[], rows: Record<string, unknown>[], filenamePrefix: string) => {
+    const csv = rowsToCsv(columns, rows)
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${filenamePrefix}.csv`
+    link.click()
+    URL.revokeObjectURL(url)
+  }
 
   const sendQuestion = async (rawQuestion: string) => {
     const q = rawQuestion.trim()
@@ -127,7 +152,7 @@ export function TacticalCopilot() {
     setLoading(true)
 
     try {
-      const res = await apiClient.askCopilot(q, history)
+      const res = await apiClient.askCopilot(q, history, context)
       setMessages((prev) => [
         ...prev,
         {
@@ -168,13 +193,27 @@ export function TacticalCopilot() {
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <Sparkles size={17} color="#0284c7" />
           <div>
-            <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a' }}>Tactical AI Copilot</div>
-            <div style={{ fontSize: 11, color: 'var(--muted)' }}>Vertex AI Gemini &bull; Read-Only SQLite</div>
+            <div style={{ fontWeight: 700, fontSize: 14, color: '#0f172a' }}>AI Copilot</div>
+            <div style={{ fontSize: 11, color: 'var(--muted)' }}>Vertex AI Gemini &bull; Context-Aware SQLite</div>
           </div>
         </div>
-        <span className="pill sql">
-          <Database size={11} /> Grounded
-        </span>
+        <div className="controls-row" style={{ gap: 6 }}>
+          {scopeBadge && <span className="pill concept">{scopeBadge}</span>}
+          <span className="pill sql">
+            <Database size={11} /> Grounded
+          </span>
+          {messages.length > 1 && (
+            <button
+              type="button"
+              className="tab-btn"
+              onClick={() => setMessages([INITIAL_WELCOME])}
+              title="Clear conversation"
+              style={{ padding: '4px 7px', fontSize: 11 }}
+            >
+              <RotateCcw size={12} />
+            </button>
+          )}
+        </div>
       </div>
 
       <div className="copilot-messages">
@@ -227,26 +266,39 @@ export function TacticalCopilot() {
               )}
 
               {res && res.rows.length > 0 && res.columns.length > 0 && (
-                <div className="data-table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
-                  <table>
-                    <thead>
-                      <tr>
-                        {res.columns.map((col) => (
-                          <th key={col}>{col}</th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {res.rows.map((row, ri) => (
-                        <tr key={ri}>
+                <>
+                  <CopilotMiniPitch columns={res.columns} rows={res.rows} />
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="chip-btn"
+                      onClick={() => downloadCsv(res.columns, res.rows, `pitchiq-${m.id}`)}
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, padding: '3px 8px' }}
+                    >
+                      <Download size={11} /> Export CSV ({res.rows.length})
+                    </button>
+                  </div>
+                  <div className="data-table-wrap" style={{ maxHeight: 220, overflowY: 'auto' }}>
+                    <table>
+                      <thead>
+                        <tr>
                           {res.columns.map((col) => (
-                            <td key={col}>{formatCellValue(row[col])}</td>
+                            <th key={col}>{col}</th>
                           ))}
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody>
+                        {res.rows.map((row, ri) => (
+                          <tr key={ri}>
+                            {res.columns.map((col) => (
+                              <td key={col}>{formatCellValue(row[col])}</td>
+                            ))}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
 
               {res?.sql && <SqlAccordion sql={res.sql} rowCount={res.row_count} truncated={res.truncated} />}
